@@ -58,16 +58,18 @@ export default function LoginPage() {
     <div className="flex min-h-dvh flex-col h-full items-center justify-center px-6 bg-bg">
       <InstallBanner />
       <div className="w-full max-w-sm text-center">
-        <div className="mx-auto mb-8 rounded-xl border-2 border-ink bg-primary px-6 py-8 shadow-[4px_4px_0px_#0D0D0D]">
-          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-lg border-2 border-ink bg-surface shadow-[2px_2px_0px_#0D0D0D]">
-            <Receipt size={32} className="text-ink" />
+        <div className="mx-auto mb-8 rounded-xl border-2 border-ink bg-primary/20 px-6 py-8 shadow-[4px_4px_0px_#0D0D0D]">
+          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center">
+            {/* <Receipt size={32} className="text-ink" /> */}
+            <img
+              src="/icons/icon-192.png"
+              alt="SplitMate"
+              className="mx-auto h-16 w-16 rounded-lg border-2 border-ink shadow-[2px_2px_0px_#0D0D0D]"
+            />
           </div>
-          <h1 className="font-display text-[32px] font-bold text-ink">
-            SplitMate
-          </h1>
           <p className="mt-1 text-sm text-ink/70">
-            Share simplified expenses with your friends, coleagues, and every
-            person you know.
+            Share simplified expenses with your friends, colleagues, and
+            everyone you know.
           </p>
         </div>
 

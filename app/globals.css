@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700;800&display=swap");
 @import "tailwindcss";
 
 @theme inline {
@@ -14,6 +14,17 @@
   --color-surface-alt: #f3f0e8;
   --font-display: "Space Grotesk", sans-serif;
   --font-body: "Inter", sans-serif;
+}
+
+:root {
+  --l-yellow: #ffd600;
+  --l-black: #0f0f0f;
+  --l-white: #ffffff;
+  --l-gray: #f0f0f0;
+  --l-green: #bcffa0;
+  --l-blue: #a8d8ff;
+  --l-pink: #ffb3d9;
+  --l-orange: #ffd0a0;
 }
 
 @layer base {
@@ -34,6 +45,10 @@ body {
   overscroll-behavior: none;
 }
 
+body {
+  overflow-x: hidden;
+}
+
 :root {
   --safe-area-top: env(safe-area-inset-top);
   --safe-area-bottom: env(safe-area-inset-bottom);
@@ -45,4 +60,81 @@ input,
 select,
 textarea {
   font-size: 16px;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+@keyframes ticker-scroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.ticker-track {
+  display: flex;
+  white-space: nowrap;
+  animation: ticker-scroll 24s linear infinite;
+  width: max-content;
+}
+
+.step-connector {
+  flex: 0 0 auto;
+  width: 48px;
+  height: 2px;
+  background: repeating-linear-gradient(
+    90deg,
+    #0f0f0f 0,
+    #0f0f0f 6px,
+    transparent 6px,
+    transparent 12px
+  );
+  position: relative;
+  align-self: center;
+  margin-top: -20px;
+}
+
+.discover-card {
+  transition: all 150ms ease;
+  cursor: default;
+}
+
+.discover-card:hover {
+  transform: translate(-2px, -2px);
+  box-shadow: 6px 6px 0 #0f0f0f !important;
+}
+
+.step-connector::after {
+  content: "▶";
+  position: absolute;
+  right: -8px;
+  top: -9px;
+  font-size: 18px;
+  color: #0f0f0f;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .ticker-track {
+    animation: none;
+  }
+}
+
+@media (max-width: 768px) {
+  [data-parallax] {
+    transform: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-parallax] {
+    transform: none !important;
+  }
 }

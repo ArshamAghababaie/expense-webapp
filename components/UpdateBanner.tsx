@@ -17,7 +17,10 @@ export function UpdateBanner() {
       const newWorker = registration?.installing;
       if (!newWorker) return;
       newWorker.addEventListener("statechange", () => {
-        if (newWorker.state === "installed" && navigator.serviceWorker.controller) {
+        if (
+          newWorker.state === "installed" &&
+          navigator.serviceWorker.controller
+        ) {
           waitingWorkerRef.current = newWorker;
           setShowUpdate(true);
         }
@@ -72,11 +75,11 @@ export function UpdateBanner() {
   if (!showUpdate) return null;
 
   return (
-    <div className="fixed bottom-20 left-4 right-4 z-50 flex items-center justify-between rounded-lg border-2 border-ink bg-ink p-4 shadow-[4px_4px_0px_var(--color-ink)] md:bottom-4 md:left-auto md:right-4 md:max-w-sm">
-      <span className="text-sm font-bold text-white">New version available!</span>
+    <div className="fixed bottom-20 left-4 right-4 z-50 flex items-center justify-between rounded-lg border-2 border-ink bg-white p-4 shadow-[4px_4px_0px_var(--color-ink)] md:bottom-4 md:left-auto md:right-4 md:max-w-sm">
+      <span className="text-sm font-bold text-ink">New version available!</span>
       <button
         onClick={handleUpdate}
-        className="ml-4 rounded-lg border-2 border-ink bg-primary px-4 py-1.5 text-sm font-black text-ink"
+        className="ml-4 rounded-lg border-2 border-ink bg-primary px-4 py-1.5 text-sm font-black text-ink shadow-[2px_2px_0px_var(--color-ink)]"
       >
         Update
       </button>

@@ -57,3 +57,10 @@ export type GroupMemberWithStatus = {
   avatarColor: string | null;
   isPending: boolean;
 };
+
+export type FriendProfile = {
+  id: string;
+  full_name: string;
+  email: string;
+  avatar_color: string | null;
+};

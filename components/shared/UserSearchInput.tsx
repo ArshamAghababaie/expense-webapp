@@ -15,9 +15,10 @@ type UserSearchInputProps = {
   selected: SearchResult[];
   onChange: (users: SearchResult[]) => void;
   disabledIds?: Set<string>;
+  hideSelected?: boolean;
 };
 
-export function UserSearchInput({ selected, onChange, disabledIds }: UserSearchInputProps) {
+export function UserSearchInput({ selected, onChange, disabledIds, hideSelected = false }: UserSearchInputProps) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [loading, setLoading] = useState(false);
@@ -118,7 +119,7 @@ export function UserSearchInput({ selected, onChange, disabledIds }: UserSearchI
         <p className="text-xs text-ink-muted text-center py-2">No users found</p>
       )}
 
-      {selected.length > 0 && (
+      {!hideSelected && selected.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {selected.map((user) => (
             <div

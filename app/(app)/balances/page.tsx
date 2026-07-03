@@ -66,7 +66,7 @@ export default function BalancesPage() {
       await Promise.all(
         groupsData.map(async (g: { id: string }) => {
           const balData = await fetchJSON<{ debts: DebtItem[] }>(
-            `/api/groups/${g.id}/balances`,
+            `/api/groups/${g.id}/balances?mode=simplified`,
           );
           if (!balData?.debts) return;
           for (const d of balData.debts) {

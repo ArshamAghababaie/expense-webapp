@@ -1,14 +1,20 @@
-import { calculateGroupDebts, calculateBalances } from "@/lib/balance";
+import {
+  calculatePairwiseGroupDebts,
+  calculateSimplifiedGroupDebts,
+  calculateBalances,
+} from "@/lib/balance";
 import { createClient } from "@/lib/supabase/server";
 import type { ExpenseWithSplits, Settlement } from "@/types";
 import { NextResponse } from "next/server";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
     const { id: groupId } = await params;
+    const mode = new URL(request.url).searchParams.get("mode");
+    const simplified = mode === "simplified";
     const supabase = await createClient();
     const {
       data: { user },
@@ -63,7 +69,9 @@ export async function GET(
     }));
 
     const balances = calculateBalances(expenseData);
-    const debts = calculateGroupDebts(expenseData, settlementData);
+    const debts = simplified
+      ? calculateSimplifiedGroupDebts(expenseData, settlementData)
+      : calculatePairwiseGroupDebts(expenseData, settlementData);
 
     // Collect all member IDs to enrich
     const memberIds = new Set<string>();

@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import {
   calculateBalances,
   simplifyDebts,
-  calculateGroupDebts,
+  calculatePairwiseGroupDebts,
+  calculateSimplifiedGroupDebts,
   splitEqually,
   splitByPercentage,
 } from "./balance";
@@ -105,9 +106,95 @@ describe("simplifyDebts", () => {
   });
 });
 
-describe("calculateGroupDebts", () => {
+describe("calculatePairwiseGroupDebts", () => {
+  it("two-person group: two equal-split expenses net correctly", () => {
+    // You pay 2,000,000 (split 50/50), Sasha pays 800,000 (split 50/50)
+    // Expected: Sasha owes You 600,000
+    const debts = calculatePairwiseGroupDebts(
+      [
+        {
+          id: "e1",
+          paidBy: "you",
+          pendingPaidBy: null,
+          amountToman: 2_000_000,
+          splits: [
+            { userId: "you", pendingMemberId: null, amountOwed: 1_000_000 },
+            { userId: "sasha", pendingMemberId: null, amountOwed: 1_000_000 },
+          ],
+        },
+        {
+          id: "e2",
+          paidBy: "sasha",
+          pendingPaidBy: null,
+          amountToman: 800_000,
+          splits: [
+            { userId: "you", pendingMemberId: null, amountOwed: 400_000 },
+            { userId: "sasha", pendingMemberId: null, amountOwed: 400_000 },
+          ],
+        },
+      ],
+      [],
+    );
+    assert.equal(debts.length, 1);
+    assert.equal(debts[0].fromMemberId, "sasha");
+    assert.equal(debts[0].toMemberId, "you");
+    assert.equal(debts[0].amountToman, 600_000);
+  });
+
+  it("does not cross-net a pair's debt through a third member", () => {
+    // A paid 300k split equally among A, B, C (100k each) -> B and C each owe A 100k
+    // B paid 300k split equally among A, B, C (100k each) -> A and C each owe B 100k
+    // A and B's mutual debts cancel out (A<->B net = 0), but C still independently
+    // owes both A and B 100k each — a simplified/netted algorithm could wrongly
+    // show C's debt to one of them as reduced by the other's unrelated balance.
+    const debts = calculatePairwiseGroupDebts(
+      [
+        {
+          id: "e1",
+          paidBy: "A",
+          pendingPaidBy: null,
+          amountToman: 300_000,
+          splits: [
+            { userId: "A", pendingMemberId: null, amountOwed: 100_000 },
+            { userId: "B", pendingMemberId: null, amountOwed: 100_000 },
+            { userId: "C", pendingMemberId: null, amountOwed: 100_000 },
+          ],
+        },
+        {
+          id: "e2",
+          paidBy: "B",
+          pendingPaidBy: null,
+          amountToman: 300_000,
+          splits: [
+            { userId: "A", pendingMemberId: null, amountOwed: 100_000 },
+            { userId: "B", pendingMemberId: null, amountOwed: 100_000 },
+            { userId: "C", pendingMemberId: null, amountOwed: 100_000 },
+          ],
+        },
+      ],
+      [],
+    );
+
+    const cOwesA = debts.find(
+      (d) => d.fromMemberId === "C" && d.toMemberId === "A",
+    );
+    const cOwesB = debts.find(
+      (d) => d.fromMemberId === "C" && d.toMemberId === "B",
+    );
+    assert.equal(cOwesA?.amountToman, 100_000);
+    assert.equal(cOwesB?.amountToman, 100_000);
+    // A and B fully cancel out — no debt entry between them
+    assert.ok(
+      !debts.some(
+        (d) =>
+          (d.fromMemberId === "A" && d.toMemberId === "B") ||
+          (d.fromMemberId === "B" && d.toMemberId === "A"),
+      ),
+    );
+  });
+
   it("settlement reduces remaining debt", () => {
-    const debts = calculateGroupDebts(
+    const debts = calculatePairwiseGroupDebts(
       [
         {
           id: "e1",
@@ -123,5 +210,39 @@ describe("calculateGroupDebts", () => {
     assert.equal(debts[0].fromMemberId, "B");
     assert.equal(debts[0].toMemberId, "A");
     assert.equal(debts[0].amountToman, 40_000);
+  });
+});
+
+describe("calculateSimplifiedGroupDebts", () => {
+  it("nets a three-person chain into fewer transactions", () => {
+    // A paid 200k for B and C equally (100k each); B paid 100k for C.
+    // A is owed 200k overall, B nets to 0, C owes 200k overall.
+    // Simplified: single transaction, C pays A 200k directly.
+    const debts = calculateSimplifiedGroupDebts(
+      [
+        {
+          id: "e1",
+          paidBy: "A",
+          pendingPaidBy: null,
+          amountToman: 200_000,
+          splits: [
+            { userId: "B", pendingMemberId: null, amountOwed: 100_000 },
+            { userId: "C", pendingMemberId: null, amountOwed: 100_000 },
+          ],
+        },
+        {
+          id: "e2",
+          paidBy: "B",
+          pendingPaidBy: null,
+          amountToman: 100_000,
+          splits: [{ userId: "C", pendingMemberId: null, amountOwed: 100_000 }],
+        },
+      ],
+      [],
+    );
+    assert.equal(debts.length, 1);
+    assert.equal(debts[0].fromMemberId, "C");
+    assert.equal(debts[0].toMemberId, "A");
+    assert.equal(debts[0].amountToman, 200_000);
   });
 });

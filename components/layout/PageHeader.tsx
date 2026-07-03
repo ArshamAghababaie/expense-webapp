@@ -10,7 +10,11 @@ type PageHeaderProps = {
   action?: ReactNode;
 };
 
-export function PageHeader({ title, showBack = false, action }: PageHeaderProps) {
+export function PageHeader({
+  title,
+  showBack = false,
+  action,
+}: PageHeaderProps) {
   const router = useRouter();
 
   return (
@@ -23,7 +27,7 @@ export function PageHeader({ title, showBack = false, action }: PageHeaderProps)
           <ChevronLeft size={18} />
         </button>
       )}
-      <h1 className="flex-1 font-display text-lg font-bold text-ink truncate">
+      <h1 className="flex-1 font-display text-lg font-bold text-ink truncate h-8 items-center flex">
         {title}
       </h1>
       {action && <div>{action}</div>}

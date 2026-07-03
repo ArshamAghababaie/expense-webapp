@@ -14,11 +14,13 @@ import { AddExpenseDrawer } from "./add-expense-drawer";
 import { getCategoryIcon } from "@/lib/category-icons";
 import { relativeDate } from "@/lib/format";
 import { fetchJSON } from "@/lib/api";
+import { useToast } from "@/components/ui/Toast";
 
 type Group = {
   id: string;
   name: string;
   memberCount: number;
+  pendingCount: number;
 };
 
 type DebtItem = {
@@ -58,6 +60,17 @@ export function DashboardContent({
   const [totalOwe, setTotalOwe] = useState(0);
   const [loading, setLoading] = useState(true);
   const [expenseOpen, setExpenseOpen] = useState(false);
+  const { toast } = useToast();
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (sessionStorage.getItem("welcome_shown")) return;
+
+    const firstName = userName?.split(" ")[0] || "there";
+    toast.info(`Welcome back, ${firstName}! 👋`);
+    sessionStorage.setItem("welcome_shown", "1");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const loadData = useCallback(async () => {
     try {
@@ -122,18 +135,6 @@ export function DashboardContent({
 
   return (
     <PullToRefresh onRefresh={handleRefresh}>
-      <header className="border-b-2 border-ink bg-surface px-4 py-4">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg border-2 border-ink bg-primary">
-            <Receipt size={20} className="text-ink" />
-          </div>
-          <div>
-            <h1 className="font-display text-lg font-bold">SplitMate</h1>
-            <p className="text-xs text-ink-muted">Welcome, {userName}!</p>
-          </div>
-        </div>
-      </header>
-
       <div className="flex flex-col gap-4 p-4">
         <Card className="text-center">
           <p className="text-xs text-ink-muted mb-1">{balanceLabel}</p>
@@ -192,8 +193,10 @@ export function DashboardContent({
                       {g.name}
                     </p>
                     <p className="text-xs text-ink-muted">
-                      {g.memberCount}{" "}
-                      {g.memberCount === 1 ? "member" : "members"}
+                      {g.memberCount === 1
+                        ? "1 member"
+                        : `${g.memberCount} members`}
+                      {g.pendingCount > 0 ? ` · ${g.pendingCount} pending` : ""}
                     </p>
                   </div>
                   <ArrowRight size={16} className="text-ink-muted" />

@@ -4,17 +4,20 @@ import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
   UserPlus,
+  Users,
   Clock,
   ChevronDown,
   ChevronUp,
   CheckCircle,
   Loader2,
   MoreHorizontal,
+  MoreVertical,
   Trash2,
   Pencil,
   LogOut,
   Copy,
   Check,
+  UserX,
 } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Card } from "@/components/ui/Card";
@@ -35,6 +38,7 @@ import { formatAmount, formatDate, relativeDate } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
 import { fetchJSON } from "@/lib/api";
 import { useToast } from "@/components/ui/Toast";
+import type { FriendProfile } from "@/types";
 
 type Member = {
   id: string;
@@ -90,6 +94,11 @@ type PendingInviteResult = {
   inviteText: string;
 };
 
+const BALANCE_MODE_OPTIONS: { value: "detailed" | "simplified"; label: string }[] = [
+  { value: "detailed", label: "Detailed" },
+  { value: "simplified", label: "Simplified" },
+];
+
 export default function GroupDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
@@ -112,6 +121,10 @@ export default function GroupDetailPage() {
   const [settling, setSettling] = useState(false);
   const [settledKeys, setSettledKeys] = useState<Set<string>>(new Set());
   const [userId, setUserId] = useState("");
+  const [balanceMode, setBalanceMode] = useState<"detailed" | "simplified">(
+    "detailed",
+  );
+  const [balancesLoading, setBalancesLoading] = useState(false);
 
   // Action menu state
   const [actionMenuOpen, setActionMenuOpen] = useState(false);
@@ -142,7 +155,43 @@ export default function GroupDetailPage() {
     useState<PendingInviteResult | null>(null);
   const [copyDone, setCopyDone] = useState(false);
 
+  // Add from friends state
+  const [friendsSheetOpen, setFriendsSheetOpen] = useState(false);
+  const [friendsToAdd, setFriendsToAdd] = useState<FriendProfile[]>([]);
+  const [friendsLoading, setFriendsLoading] = useState(false);
+  const [addingFriendId, setAddingFriendId] = useState<string | null>(null);
+
+  // Remove member state
+  const [memberActionTarget, setMemberActionTarget] = useState<Member | null>(
+    null,
+  );
+  const [memberBalanceLoading, setMemberBalanceLoading] = useState(false);
+  const [removeMemberTarget, setRemoveMemberTarget] = useState<{
+    member: Member;
+    balance: number;
+  } | null>(null);
+  const [removingMember, setRemovingMember] = useState(false);
+  const [removePendingTarget, setRemovePendingTarget] = useState<Member | null>(
+    null,
+  );
+  const [removingPendingMember, setRemovingPendingMember] = useState(false);
+
   const isCreator = group?.createdBy === userId;
+
+  const loadDebts = useCallback(
+    async (mode: "detailed" | "simplified") => {
+      setBalancesLoading(true);
+      try {
+        const balData = await fetchJSON<{ debts: DebtItem[] }>(
+          `/api/groups/${id}/balances?mode=${mode}`,
+        );
+        if (balData?.debts) setDebts(balData.debts);
+      } finally {
+        setBalancesLoading(false);
+      }
+    },
+    [id],
+  );
 
   const loadData = useCallback(async () => {
     try {
@@ -152,7 +201,7 @@ export default function GroupDetailPage() {
       } = await supabase.auth.getUser();
       if (user) setUserId(user.id);
 
-      const [groupData, expData, balData] = await Promise.all([
+      const [groupData, expData] = await Promise.all([
         fetchJSON<{
           group: {
             id: string;
@@ -163,7 +212,7 @@ export default function GroupDetailPage() {
           members: Member[];
         }>(`/api/groups/${id}`),
         fetchJSON<Expense[]>(`/api/groups/${id}/expenses`),
-        fetchJSON<{ debts: DebtItem[] }>(`/api/groups/${id}/balances`),
+        loadDebts(balanceMode),
       ]);
 
       if (groupData?.group) {
@@ -174,15 +223,21 @@ export default function GroupDetailPage() {
         });
       }
       if (Array.isArray(expData)) setExpenses(expData);
-      if (balData?.debts) setDebts(balData.debts);
     } finally {
       setLoading(false);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
   useEffect(() => {
     loadData();
-  }, [loadData]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleBalanceModeChange = (mode: "detailed" | "simplified") => {
+    setBalanceMode(mode);
+    loadDebts(mode);
+  };
 
   // Add member
   const handleAddMember = async () => {
@@ -208,7 +263,13 @@ export default function GroupDetailPage() {
         toast.success("Member added successfully");
         setGroup((prev) =>
           prev
-            ? { ...prev, members: [...prev.members, { ...data.member, isPending: false }] }
+            ? {
+                ...prev,
+                members: [
+                  ...prev.members,
+                  { ...data.member, isPending: false },
+                ],
+              }
             : prev,
         );
       } else if (data.status === "pending") {
@@ -234,6 +295,166 @@ export default function GroupDetailPage() {
       toast.error("Failed to add member");
     } finally {
       setAddingMember(false);
+    }
+  };
+
+  // Add from friends
+  const openFriendsSheet = async () => {
+    setFriendsSheetOpen(true);
+    setFriendsLoading(true);
+    try {
+      const data = await fetchJSON<{ friends: FriendProfile[] }>(
+        `/api/groups/${id}/friends-to-add`,
+      );
+      setFriendsToAdd(data?.friends ?? []);
+    } catch {
+      toast.error("Failed to load friends");
+    } finally {
+      setFriendsLoading(false);
+    }
+  };
+
+  const handleAddFriendToGroup = async (friend: FriendProfile) => {
+    setAddingFriendId(friend.id);
+    try {
+      const res = await fetch(`/api/groups/${id}/members`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: friend.email }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || "Failed to add member");
+        return;
+      }
+      setFriendsToAdd((prev) => prev.filter((f) => f.id !== friend.id));
+      hapticSuccess();
+      toast.success(`${friend.full_name} added`);
+      if (data.status === "added") {
+        setGroup((prev) =>
+          prev
+            ? {
+                ...prev,
+                members: [
+                  ...prev.members,
+                  { ...data.member, isPending: false },
+                ],
+              }
+            : prev,
+        );
+      } else if (data.status === "pending") {
+        const newPending: Member = {
+          id: data.pendingMember.id,
+          email: data.pendingMember.email,
+          fullName: null,
+          avatarColor: null,
+          isPending: true,
+        };
+        setGroup((prev) =>
+          prev ? { ...prev, members: [...prev.members, newPending] } : prev,
+        );
+      }
+    } catch {
+      hapticError();
+      toast.error("Failed to add member");
+    } finally {
+      setAddingFriendId(null);
+    }
+  };
+
+  // Remove member — routes to the balance-check flow for active members,
+  // or straight to a simple confirmation for pending (no expenses) members
+  const handleRemoveMemberAction = (member: Member) => {
+    if (member.isPending) {
+      setMemberActionTarget(null);
+      setRemovePendingTarget(member);
+    } else {
+      handleRemoveMemberClick(member);
+    }
+  };
+
+  const handleConfirmRemovePending = async () => {
+    if (!removePendingTarget) return;
+    const member = removePendingTarget;
+    setRemovingPendingMember(true);
+    try {
+      const res = await fetch(
+        `/api/groups/${id}/pending-members/${member.id}`,
+        { method: "DELETE" },
+      );
+      if (res.ok) {
+        hapticSuccess();
+        toast.success(`${member.email} removed from group`);
+        setGroup((prev) =>
+          prev
+            ? {
+                ...prev,
+                members: prev.members.filter((m) => m.id !== member.id),
+              }
+            : prev,
+        );
+        setRemovePendingTarget(null);
+      } else {
+        const data = await res.json();
+        hapticError();
+        toast.error(data.error || "Failed to remove member");
+      }
+    } catch {
+      hapticError();
+      toast.error("Failed to remove member");
+    } finally {
+      setRemovingPendingMember(false);
+    }
+  };
+
+  const handleRemoveMemberClick = async (member: Member) => {
+    setMemberBalanceLoading(true);
+    try {
+      const res = await fetch(`/api/groups/${id}/members/${member.id}/balance`);
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || "Failed to fetch balance");
+        return;
+      }
+      setMemberActionTarget(null);
+      setRemoveMemberTarget({ member, balance: data.balance });
+    } catch {
+      toast.error("Failed to fetch balance");
+    } finally {
+      setMemberBalanceLoading(false);
+    }
+  };
+
+  const handleConfirmRemoveMember = async () => {
+    if (!removeMemberTarget) return;
+    const { member } = removeMemberTarget;
+    setRemovingMember(true);
+    try {
+      const res = await fetch(`/api/groups/${id}/members/${member.id}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        hapticSuccess();
+        toast.success(`${member.fullName} removed from group`);
+        setGroup((prev) =>
+          prev
+            ? {
+                ...prev,
+                members: prev.members.filter((m) => m.id !== member.id),
+              }
+            : prev,
+        );
+        setRemoveMemberTarget(null);
+      } else {
+        const data = await res.json();
+        hapticError();
+        toast.error(data.error || "Failed to remove member");
+      }
+    } catch {
+      hapticError();
+      toast.error("Failed to remove member");
+    } finally {
+      setRemovingMember(false);
     }
   };
 
@@ -386,7 +607,9 @@ export default function GroupDetailPage() {
             description: editExpense.description,
             amountToman: editExpense.amount_toman,
             categoryId: editExpense.category_id ?? "",
-            paidBy: editExpense.paid_by ?? (editExpense.pending_paid_by ? null : userId),
+            paidBy:
+              editExpense.paid_by ??
+              (editExpense.pending_paid_by ? null : userId),
             pendingPaidBy: editExpense.pending_paid_by ?? null,
             groupId: editExpense.group_id ?? id,
             expenseDate: editExpense.expense_date,
@@ -511,8 +734,8 @@ export default function GroupDetailPage() {
                           {exp.description || exp.categories?.name || "Expense"}
                         </p>
                         <div className="flex items-center gap-1.5 text-xs text-ink-muted">
-                          {exp.payer && (
-                            exp.payer.isPending ? (
+                          {exp.payer &&
+                            (exp.payer.isPending ? (
                               <GhostAvatar size="sm" />
                             ) : (
                               <Avatar
@@ -521,8 +744,7 @@ export default function GroupDetailPage() {
                                 size="sm"
                                 color={exp.payer.avatarColor}
                               />
-                            )
-                          )}
+                            ))}
                           <span>
                             {exp.payer?.isPending
                               ? exp.payer.email
@@ -570,7 +792,9 @@ export default function GroupDetailPage() {
                                   : exp.payer.fullName}
                               </span>
                               {exp.payer.isPending && (
-                                <span className="text-ink-muted">(pending)</span>
+                                <span className="text-ink-muted">
+                                  (pending)
+                                </span>
                               )}
                               <span className="text-ink-muted">paid</span>
                             </div>
@@ -669,15 +893,38 @@ export default function GroupDetailPage() {
             })
           )
         ) : tab === "balances" ? (
-          debts.length === 0 ? (
-            <EmptyState
-              icon={CheckCircle}
-              message="All settled up!"
-              subtext="No outstanding balances"
-              iconClassName="bg-positive/20"
-            />
-          ) : (
-            debts.map((d, i) => {
+          <>
+            <div className="flex gap-1 rounded-lg border-2 border-ink bg-surface-alt p-1">
+              {BALANCE_MODE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  onClick={() => handleBalanceModeChange(opt.value)}
+                  disabled={balancesLoading}
+                  className={`flex-1 rounded-md px-2 py-1.5 text-xs font-semibold transition-all duration-150 ${
+                    balanceMode === opt.value
+                      ? "bg-primary text-ink border-2 border-ink shadow-[2px_2px_0px_#0D0D0D]"
+                      : "text-ink-muted hover:text-ink"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            {balanceMode === "simplified" && (
+              <p className="text-xs text-ink-muted px-1">
+                Shows the fewest transactions needed to settle up — a debt
+                here may combine balances with other members.
+              </p>
+            )}
+            {debts.length === 0 ? (
+              <EmptyState
+                icon={CheckCircle}
+                message="All settled up!"
+                subtext="No outstanding balances"
+                iconClassName="bg-positive/20"
+              />
+            ) : (
+              debts.map((d, i) => {
               const key = `${d.fromUser}-${d.toUser}`;
               const isSettled = settledKeys.has(key);
               const hasPending = d.fromIsPending || d.toIsPending;
@@ -755,19 +1002,30 @@ export default function GroupDetailPage() {
                 </div>
               );
             })
-          )
+          )}
+          </>
         ) : (
           /* Members tab */
           <>
             {isCreator && (
-              <Button
-                variant="secondary"
-                onClick={() => setAddMemberOpen(true)}
-                className="flex items-center justify-center gap-2 self-start"
-              >
-                <UserPlus size={16} />
-                Add Member
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="secondary"
+                  onClick={() => setAddMemberOpen(true)}
+                  className="flex items-center justify-center gap-2"
+                >
+                  <UserPlus size={16} />
+                  New Member
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={openFriendsSheet}
+                  className="flex items-center justify-center gap-2"
+                >
+                  <Users size={16} />
+                  From Friends
+                </Button>
+              </div>
             )}
             <div className="space-y-2">
               {(group?.members ?? []).map((m) => (
@@ -804,15 +1062,36 @@ export default function GroupDetailPage() {
                     )}
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    {m.isPending && (
-                      <span className="text-xs font-semibold text-ink/50 bg-ink/8 px-2 py-0.5 rounded border border-ink/20">
-                        Pending
-                      </span>
-                    )}
-                    {!m.isPending && m.id === group?.createdBy && (
-                      <span className="text-xs font-semibold text-primary-hover bg-primary/20 px-2 py-0.5 rounded border border-ink/20">
-                        Creator
-                      </span>
+                    {m.isPending ? (
+                      <>
+                        <span className="text-xs font-semibold text-ink/50 bg-ink/8 px-2 py-0.5 rounded border border-ink/20">
+                          Pending
+                        </span>
+                        {isCreator && (
+                          <button
+                            onClick={() => setMemberActionTarget(m)}
+                            className="flex h-7 w-7 items-center justify-center rounded-lg border-2 border-ink hover:bg-surface-alt transition-colors duration-150"
+                          >
+                            <MoreVertical size={14} />
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        {m.id === group?.createdBy && (
+                          <span className="text-xs font-semibold text-primary-hover bg-primary/20 px-2 py-0.5 rounded border border-ink/20">
+                            Creator
+                          </span>
+                        )}
+                        {isCreator && m.id !== group?.createdBy && (
+                          <button
+                            onClick={() => setMemberActionTarget(m)}
+                            className="flex h-7 w-7 items-center justify-center rounded-lg border-2 border-ink hover:bg-surface-alt transition-colors duration-150"
+                          >
+                            <MoreVertical size={14} />
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 </Card>
@@ -930,6 +1209,148 @@ export default function GroupDetailPage() {
         </div>
       </Drawer>
 
+      {/* Member action menu */}
+      <Drawer
+        open={!!memberActionTarget}
+        onClose={() => setMemberActionTarget(null)}
+        title="Member Actions"
+      >
+        <div className="flex flex-col gap-2">
+          <button
+            onClick={() =>
+              memberActionTarget && handleRemoveMemberAction(memberActionTarget)
+            }
+            disabled={memberBalanceLoading}
+            className="flex items-center gap-3 w-full rounded-lg border-2 border-ink bg-negative/10 px-4 py-3 text-left text-sm font-semibold text-negative hover:bg-negative/20 transition-colors duration-150 disabled:opacity-50"
+          >
+            {memberBalanceLoading ? (
+              <Loader2 size={18} className="animate-spin" />
+            ) : (
+              <UserX size={18} />
+            )}
+            Remove from group
+          </button>
+        </div>
+      </Drawer>
+
+      {/* Remove member confirmation */}
+      <Drawer
+        open={!!removeMemberTarget}
+        onClose={() => setRemoveMemberTarget(null)}
+        title="Remove Member"
+      >
+        {removeMemberTarget && (
+          <div className="flex flex-col gap-4">
+            {removeMemberTarget.balance === 0 ? (
+              <p className="text-sm text-ink-muted">
+                Remove{" "}
+                <span className="font-semibold text-ink">
+                  {removeMemberTarget.member.fullName}
+                </span>{" "}
+                from the group? Their past expenses won&apos;t be affected.
+              </p>
+            ) : (
+              <>
+                <p className="text-sm text-ink-muted">
+                  <span className="font-semibold text-ink">
+                    {removeMemberTarget.member.fullName}
+                  </span>{" "}
+                  {removeMemberTarget.balance > 0 ? (
+                    <>
+                      is still owed{" "}
+                      <span className="font-semibold text-ink">
+                        {formatAmount(removeMemberTarget.balance)} Toman
+                      </span>{" "}
+                      by the group.
+                    </>
+                  ) : (
+                    <>
+                      still owes the group{" "}
+                      <span className="font-semibold text-ink">
+                        {formatAmount(removeMemberTarget.balance)} Toman
+                      </span>
+                      .
+                    </>
+                  )}
+                </p>
+                <p className="text-sm text-ink-muted">
+                  Removing them will revoke their access, but all past expenses
+                  and balances will remain in the group history.
+                </p>
+              </>
+            )}
+            <Button
+              variant="danger"
+              fullWidth
+              onClick={handleConfirmRemoveMember}
+              disabled={removingMember}
+              className="flex items-center justify-center gap-2"
+            >
+              {removingMember ? (
+                <>
+                  <Loader2 size={16} className="animate-spin" />
+                  Removing...
+                </>
+              ) : removeMemberTarget.balance === 0 ? (
+                "Remove"
+              ) : (
+                "Remove Anyway"
+              )}
+            </Button>
+            <Button
+              variant="secondary"
+              fullWidth
+              onClick={() => setRemoveMemberTarget(null)}
+            >
+              Cancel
+            </Button>
+          </div>
+        )}
+      </Drawer>
+
+      {/* Remove pending member confirmation */}
+      <Drawer
+        open={!!removePendingTarget}
+        onClose={() => setRemovePendingTarget(null)}
+        title="Remove Pending Member"
+      >
+        {removePendingTarget && (
+          <div className="flex flex-col gap-4">
+            <p className="text-sm text-ink-muted">
+              Remove{" "}
+              <span className="font-semibold text-ink">
+                {removePendingTarget.email}
+              </span>{" "}
+              from the group? They haven&apos;t joined yet, so no expenses will
+              be affected.
+            </p>
+            <Button
+              variant="danger"
+              fullWidth
+              onClick={handleConfirmRemovePending}
+              disabled={removingPendingMember}
+              className="flex items-center justify-center gap-2"
+            >
+              {removingPendingMember ? (
+                <>
+                  <Loader2 size={16} className="animate-spin" />
+                  Removing...
+                </>
+              ) : (
+                "Remove"
+              )}
+            </Button>
+            <Button
+              variant="secondary"
+              fullWidth
+              onClick={() => setRemovePendingTarget(null)}
+            >
+              Cancel
+            </Button>
+          </div>
+        )}
+      </Drawer>
+
       {/* Delete expense confirmation */}
       <Drawer
         open={!!deleteExpenseTarget}
@@ -1032,21 +1453,23 @@ export default function GroupDetailPage() {
         title="Add Member"
       >
         <div className="flex flex-col gap-4">
-          <Input
-            label="Email address"
-            type="email"
-            placeholder="friend@example.com"
-            value={emailInput}
-            onChange={(e) => {
-              setEmailInput(e.target.value);
-              setPendingInviteResult(null);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !addingMember && emailInput.trim()) {
-                handleAddMember();
-              }
-            }}
-          />
+          {!pendingInviteResult && (
+            <Input
+              label="Email address"
+              type="email"
+              placeholder="friend@example.com"
+              value={emailInput}
+              onChange={(e) => {
+                setEmailInput(e.target.value);
+                setPendingInviteResult(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !addingMember && emailInput.trim()) {
+                  handleAddMember();
+                }
+              }}
+            />
+          )}
 
           {/* Pending invite result card */}
           {pendingInviteResult && (
@@ -1111,6 +1534,51 @@ export default function GroupDetailPage() {
             </Button>
           )}
         </div>
+      </Drawer>
+
+      {/* Add from friends drawer */}
+      <Drawer
+        open={friendsSheetOpen}
+        onClose={() => setFriendsSheetOpen(false)}
+        title="Add from Friends"
+      >
+        {friendsLoading ? (
+          <div className="flex items-center justify-center py-8">
+            <Loader2 size={24} className="animate-spin text-ink-muted" />
+          </div>
+        ) : friendsToAdd.length === 0 ? (
+          <p className="text-sm text-ink-muted text-center py-4">
+            You have no friends to add yet — go to the Friends tab to add some.
+          </p>
+        ) : (
+          <div className="flex flex-col gap-2 max-h-96 overflow-y-auto px-1 py-1">
+            {friendsToAdd.map((f) => (
+              <Card key={f.id} className="flex items-center gap-3">
+                <Avatar
+                  userId={f.id}
+                  name={f.full_name}
+                  color={f.avatar_color}
+                />
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium truncate">{f.full_name}</p>
+                  <p className="text-xs text-ink-muted truncate">{f.email}</p>
+                </div>
+                <Button
+                  variant="secondary"
+                  onClick={() => handleAddFriendToGroup(f)}
+                  disabled={addingFriendId === f.id}
+                  className="flex items-center justify-center gap-1.5 shrink-0 px-3 py-1.5 text-xs"
+                >
+                  {addingFriendId === f.id ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    "Add"
+                  )}
+                </Button>
+              </Card>
+            ))}
+          </div>
+        )}
       </Drawer>
 
       {/* Add / Edit expense drawer */}

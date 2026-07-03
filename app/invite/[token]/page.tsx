@@ -9,7 +9,9 @@ type InviteData = {
   email: string;
 };
 
-async function getInvitation(token: string): Promise<InviteData | null | "expired"> {
+async function getInvitation(
+  token: string,
+): Promise<InviteData | null | "expired"> {
   const supabase = await createClient();
 
   const { data: invitation, error } = await supabase
@@ -24,8 +26,16 @@ async function getInvitation(token: string): Promise<InviteData | null | "expire
   if (new Date(invitation.expires_at) < new Date()) return "expired";
 
   const [{ data: group }, { data: inviter }] = await Promise.all([
-    supabase.from("groups").select("name").eq("id", invitation.group_id).single(),
-    supabase.from("profiles").select("full_name").eq("id", invitation.invited_by).single(),
+    supabase
+      .from("groups")
+      .select("name")
+      .eq("id", invitation.group_id)
+      .single(),
+    supabase
+      .from("profiles")
+      .select("full_name")
+      .eq("id", invitation.invited_by)
+      .single(),
   ]);
 
   return {
@@ -121,9 +131,14 @@ export default async function InvitePage({
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center px-6 bg-bg">
       <div className="w-full max-w-sm text-center">
-        <div className="mx-auto mb-8 rounded-xl border-2 border-ink bg-primary px-6 py-8 shadow-[4px_4px_0px_#0D0D0D]">
-          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-lg border-2 border-ink bg-surface shadow-[2px_2px_0px_#0D0D0D]">
-            <Receipt size={32} className="text-ink" />
+        <div className="mx-auto mb-8 rounded-xl border-2 border-ink bg-primary/20 px-6 py-8 shadow-[4px_4px_0px_#0D0D0D]">
+          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center">
+            {/* <Receipt size={32} className="text-ink" /> */}
+            <img
+              src="/icons/icon-192.png"
+              alt="SplitMate"
+              className="mx-auto h-16 w-16 rounded-lg border-2 border-ink shadow-[2px_2px_0px_#0D0D0D]"
+            />
           </div>
           <h1 className="font-display text-[28px] font-bold text-ink">
             You&apos;ve been added!
@@ -131,7 +146,9 @@ export default async function InvitePage({
           <p className="mt-3 text-sm text-ink/80">
             <span className="font-semibold">{result.invitedByName}</span> has
             added you to{" "}
-            <span className="font-semibold">&ldquo;{result.groupName}&rdquo;</span>
+            <span className="font-semibold">
+              &ldquo;{result.groupName}&rdquo;
+            </span>
           </p>
           <p className="mt-1 text-sm text-ink/70">
             Sign in to see your shared expenses and balance.
